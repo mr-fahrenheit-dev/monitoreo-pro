@@ -1,4 +1,4 @@
-const CACHE_NAME = "monitoreo-pro-shell-v2";
+const CACHE_NAME = "monitoreo-pro-shell-v3";
 const APP_SHELL = [
     "./",
     "./index.html",
@@ -6,9 +6,9 @@ const APP_SHELL = [
     "./script.js",
     "./manifest.json",
     "./assets/brand-mark.svg",
-    "./assets/icon-192.png?v=2",
-    "./assets/icon-512.png?v=2",
-    "./assets/icon-maskable-512.png?v=2"
+    "./assets/icon-192.png?v=3",
+    "./assets/icon-512.png?v=3",
+    "./assets/icon-maskable-512.png?v=3"
 ];
 
 self.addEventListener("install", (event) => {
