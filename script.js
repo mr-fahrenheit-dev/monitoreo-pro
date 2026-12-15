@@ -56,10 +56,53 @@ function obtenerTasaActiva() {
 }
 
 function formatearTasa(tasa) {
-    return Number(tasa).toLocaleString("es-VE", {
+    return formatearMonto(tasa, "bs");
+}
+
+function formatearMonto(monto, moneda) {
+    return Number(monto).toLocaleString(moneda === "usd" ? "en-US" : "es-VE", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+}
+
+function leerMonto(valor) {
+    const texto = String(valor).trim().replace(/[\s\u00a0]/g, "");
+    if (!texto || !/^\d[\d.,]*$/.test(texto)) {
+        return Number.NaN;
+    }
+
+    const ultimaComa = texto.lastIndexOf(",");
+    const ultimoPunto = texto.lastIndexOf(".");
+    let entero = texto;
+    let decimal = "";
+
+    if (ultimaComa >= 0 && ultimoPunto >= 0) {
+        const separadorDecimal = ultimaComa > ultimoPunto ? "," : ".";
+        const posicionDecimal = Math.max(ultimaComa, ultimoPunto);
+        entero = texto.slice(0, posicionDecimal).replace(/[.,]/g, "");
+        decimal = texto.slice(posicionDecimal + 1);
+    } else if (ultimaComa >= 0) {
+        if (/^\d{1,3}(,\d{3})+$/.test(texto)) {
+            entero = texto.replace(/,/g, "");
+        } else {
+            entero = texto.slice(0, ultimaComa);
+            decimal = texto.slice(ultimaComa + 1);
+        }
+    } else if (ultimoPunto >= 0) {
+        if (/^\d{1,3}(\.\d{3})+$/.test(texto)) {
+            entero = texto.replace(/\./g, "");
+        } else {
+            entero = texto.slice(0, ultimoPunto);
+            decimal = texto.slice(ultimoPunto + 1);
+        }
+    }
+
+    if (!/^\d+$/.test(entero) || (decimal && !/^\d+$/.test(decimal))) {
+        return Number.NaN;
+    }
+
+    return Number(decimal ? `${entero}.${decimal}` : entero);
 }
 
 function actualizarTasasEnPantalla() {
@@ -76,7 +119,7 @@ function recalcularConversion() {
 
     const campoOrigen = ultimoCampoEditado === "usd" ? usdInput : bsInput;
     const campoDestino = ultimoCampoEditado === "usd" ? bsInput : usdInput;
-    const monto = Number(campoOrigen.value);
+    const monto = leerMonto(campoOrigen.value);
 
     if (campoOrigen.value.trim() === "" || !Number.isFinite(monto) || monto < 0 || tasaActiva <= 0) {
         campoDestino.value = "";
@@ -84,7 +127,19 @@ function recalcularConversion() {
     }
 
     const resultado = ultimoCampoEditado === "usd" ? monto * tasaActiva : monto / tasaActiva;
-    campoDestino.value = resultado.toFixed(2);
+    campoDestino.value = formatearMonto(resultado, ultimoCampoEditado === "usd" ? "bs" : "usd");
+}
+
+function normalizarCampo(input) {
+    const monto = leerMonto(input.value);
+    input.value = Number.isFinite(monto) ? String(monto) : "";
+}
+
+function formatearCampo(input, moneda) {
+    const monto = leerMonto(input.value);
+    if (Number.isFinite(monto)) {
+        input.value = formatearMonto(monto, moneda);
+    }
 }
 
 function actualizarNombreTasa() {
@@ -195,6 +250,11 @@ bsInput.addEventListener("input", () => {
     ultimoCampoEditado = "bs";
     recalcularConversion();
 });
+
+usdInput.addEventListener("focus", () => normalizarCampo(usdInput));
+bsInput.addEventListener("focus", () => normalizarCampo(bsInput));
+usdInput.addEventListener("blur", () => formatearCampo(usdInput, "usd"));
+bsInput.addEventListener("blur", () => formatearCampo(bsInput, "bs"));
 
 cardBcv.addEventListener("click", () => seleccionarTasa("bcv"));
 cardProm.addEventListener("click", () => seleccionarTasa("promedio"));

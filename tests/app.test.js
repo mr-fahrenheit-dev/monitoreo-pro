@@ -120,7 +120,7 @@ const liveRates = [
     { fuente: "paralelo", promedio: 40 }
 ];
 
-test("recalcula un monto en dólares cuando llegan las tasas", async () => {
+test("recalcula y formatea las conversiones según la moneda", async () => {
     const app = createApp();
     app.elements["usd-input"].value = "10";
     app.elements["usd-input"].dispatch("input");
@@ -128,8 +128,40 @@ test("recalcula un monto en dólares cuando llegan las tasas", async () => {
     app.resolveRates(liveRates);
     await flushPromises();
 
-    assert.equal(app.elements["bs-input"].value, "365.00");
+    assert.equal(app.elements["bs-input"].value, "365,00");
     assert.match(app.elements["status-text"].textContent, /Tasas actualizadas/);
+});
+
+test("acepta separadores de miles y decimales en ambos formatos comunes", async () => {
+    const app = createApp();
+    app.resolveRates(liveRates);
+    await flushPromises();
+
+    app.elements["usd-input"].value = "10,000.50";
+    app.elements["usd-input"].dispatch("input");
+    assert.equal(app.elements["bs-input"].value, "365.018,25");
+
+    app.elements["bs-input"].value = "1.234.567,89";
+    app.elements["bs-input"].dispatch("input");
+    assert.equal(app.elements["usd-input"].value, "33,823.78");
+});
+
+test("formatea los montos al salir del campo y los normaliza al editar", async () => {
+    const app = createApp();
+    const usd = app.elements["usd-input"];
+    const bs = app.elements["bs-input"];
+
+    usd.value = "1000.5";
+    usd.dispatch("blur");
+    assert.equal(usd.value, "1,000.50");
+    usd.dispatch("focus");
+    assert.equal(usd.value, "1000.5");
+
+    bs.value = "1234.56";
+    bs.dispatch("blur");
+    assert.equal(bs.value, "1.234,56");
+    bs.dispatch("focus");
+    assert.equal(bs.value, "1234.56");
 });
 
 test("preserva el monto en bolívares y lo recalcula al cambiar la tasa", async () => {
