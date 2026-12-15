@@ -456,7 +456,7 @@ h2 {
     background: transparent;
     color: #f0f5ff;
     font-family: system-ui, sans-serif;
-    font-size: 17px;
+    font-size: 19px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
@@ -630,6 +630,10 @@ h2 {
 
     .input-wrapper {
         min-height: 54px;
+    }
+
+    .input-group input {
+        font-size: 21px;
     }
 }
 
