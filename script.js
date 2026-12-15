@@ -1,128 +1,221 @@
-let datosMercado = {
-    bcv: parseFloat(localStorage.getItem('bcv_guardado')) || 0.00,
-    promedio: parseFloat(localStorage.getItem('prom_guardado')) || 0.00
+const RATE_CACHE_KEYS = {
+    bcv: "bcv_guardado",
+    promedio: "prom_guardado",
+    updatedAt: "hora_guardada"
 };
 
-let tasaBaseActual = 'bcv';
+const usdInput = document.getElementById("usd-input");
+const bsInput = document.getElementById("bs-input");
+const bcvRateDisplay = document.getElementById("bcv-rate");
+const promRateDisplay = document.getElementById("prom-rate");
+const statusText = document.getElementById("status-text");
+const updateTimeDisplay = document.getElementById("update-time");
+const refreshBtn = document.getElementById("refresh-btn");
+const activeRateName = document.getElementById("active-rate-name");
+const cardBcv = document.getElementById("card-bcv");
+const cardProm = document.getElementById("card-prom");
+const copyFeedback = document.getElementById("copy-feedback");
+const copyButtons = document.querySelectorAll(".copy-btn");
 
-const usdInput = document.getElementById('usd-input');
-const bsInput = document.getElementById('bs-input');
-const bcvRateDisplay = document.getElementById('bcv-rate');
-const promRateDisplay = document.getElementById('prom-rate');
-const statusText = document.getElementById('status-text');
-const updateTimeDisplay = document.getElementById('update-time');
-const refreshBtn = document.getElementById('refresh-btn');
-const calcTitle = document.getElementById('calc-title');
-const cardBcv = document.getElementById('card-bcv');
-const cardProm = document.getElementById('card-prom');
+let storageAvailable = true;
+let datosMercado = cargarTasasGuardadas();
+let tasaBaseActual = "bcv";
+let ultimoCampoEditado = null;
+let copyFeedbackTimeout;
+
+function cargarTasasGuardadas() {
+    try {
+        return {
+            bcv: Number.parseFloat(localStorage.getItem(RATE_CACHE_KEYS.bcv)) || 0,
+            promedio: Number.parseFloat(localStorage.getItem(RATE_CACHE_KEYS.promedio)) || 0,
+            updatedAt: localStorage.getItem(RATE_CACHE_KEYS.updatedAt) || ""
+        };
+    } catch (error) {
+        storageAvailable = false;
+        console.error("No se pudieron leer las tasas guardadas.", error);
+        return { bcv: 0, promedio: 0, updatedAt: "" };
+    }
+}
+
+function guardarTasas() {
+    try {
+        localStorage.setItem(RATE_CACHE_KEYS.bcv, String(datosMercado.bcv));
+        localStorage.setItem(RATE_CACHE_KEYS.promedio, String(datosMercado.promedio));
+        localStorage.setItem(RATE_CACHE_KEYS.updatedAt, datosMercado.updatedAt);
+        storageAvailable = true;
+        return true;
+    } catch (error) {
+        storageAvailable = false;
+        console.error("No se pudieron guardar las tasas para usarlas sin conexión.", error);
+        return false;
+    }
+}
 
 function obtenerTasaActiva() {
-    return tasaBaseActual === 'bcv' ? datosMercado.bcv : datosMercado.promedio;
+    return tasaBaseActual === "bcv" ? datosMercado.bcv : datosMercado.promedio;
 }
 
-bcvRateDisplay.innerText = `${Number(datosMercado.bcv).toLocaleString("es-VE", {minimumFractionDigits: 2, maximumFractionDigits: 2})} Bs`;
-promRateDisplay.innerText = `${Number(datosMercado.promedio).toLocaleString("es-VE", {minimumFractionDigits: 2, maximumFractionDigits: 2})} Bs`;
-
-if (localStorage.getItem('hora_guardada')) {
-    updateTimeDisplay.innerText = `Última actualización: ${localStorage.getItem('hora_guardada')}`;
-}
-
-usdInput.addEventListener('input', function() {
-    let usd = parseFloat(usdInput.value);
-    let tasaActiva = obtenerTasaActiva();
-    if (isNaN(usd) || usd === "" || tasaActiva === 0) {
-        bsInput.value = "";
-    } else {
-        bsInput.value = (usd * tasaActiva).toFixed(2);
-    }
-});
-
-bsInput.addEventListener('input', function() {
-    let bs = parseFloat(bsInput.value);
-    let tasaActiva = obtenerTasaActiva();
-    if (isNaN(bs) || bs === "" || tasaActiva === 0) {
-        usdInput.value = "";
-    } else {
-        usdInput.value = (bs / tasaActiva).toFixed(2);
-    }
-});
-
-cardBcv.addEventListener('click', function() {
-    tasaBaseActual = 'bcv';
-    cardBcv.classList.add('active-card');
-    cardProm.classList.remove('active-card');
-    calcTitle.innerText = "Calculadora Rápida (Base BCV)";
-    if (usdInput.value) {
-        usdInput.dispatchEvent(new Event('input'));
-    }
-});
-
-cardProm.addEventListener('click', function() {
-    tasaBaseActual = 'promedio';
-    cardProm.classList.add('active-card');
-    cardBcv.classList.remove('active-card');
-    calcTitle.innerText = "Calculadora Rápida (Base Promedio)";
-    if (usdInput.value) {
-        usdInput.dispatchEvent(new Event('input'));
-    }
-});
-
-document.querySelectorAll('.copy-btn').forEach(button => {
-    button.addEventListener('click', function() {
-        const input = this.closest('.input-wrapper').querySelector('input');
-        if (input && input.value) {
-            navigator.clipboard.writeText(input.value);
-        }
+function formatearTasa(tasa) {
+    return Number(tasa).toLocaleString("es-VE", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
     });
-});
+}
+
+function actualizarTasasEnPantalla() {
+    bcvRateDisplay.querySelector("span").textContent = formatearTasa(datosMercado.bcv);
+    promRateDisplay.querySelector("span").textContent = formatearTasa(datosMercado.promedio);
+}
+
+function recalcularConversion() {
+    const tasaActiva = obtenerTasaActiva();
+
+    if (!ultimoCampoEditado) {
+        return;
+    }
+
+    const campoOrigen = ultimoCampoEditado === "usd" ? usdInput : bsInput;
+    const campoDestino = ultimoCampoEditado === "usd" ? bsInput : usdInput;
+    const monto = Number(campoOrigen.value);
+
+    if (campoOrigen.value.trim() === "" || !Number.isFinite(monto) || monto < 0 || tasaActiva <= 0) {
+        campoDestino.value = "";
+        return;
+    }
+
+    const resultado = ultimoCampoEditado === "usd" ? monto * tasaActiva : monto / tasaActiva;
+    campoDestino.value = resultado.toFixed(2);
+}
+
+function actualizarNombreTasa() {
+    const nombre = tasaBaseActual === "bcv" ? "BCV" : "promedio paralelo";
+    activeRateName.textContent = nombre;
+}
+
+function seleccionarTasa(tasa) {
+    tasaBaseActual = tasa;
+    const usaBcv = tasa === "bcv";
+    cardBcv.classList.toggle("active-card", usaBcv);
+    cardProm.classList.toggle("active-card", !usaBcv);
+    cardBcv.setAttribute("aria-pressed", String(usaBcv));
+    cardProm.setAttribute("aria-pressed", String(!usaBcv));
+    actualizarNombreTasa();
+    recalcularConversion();
+}
+
+function extraerTasas(data) {
+    if (!Array.isArray(data)) {
+        throw new Error("La respuesta de tasas tiene un formato inesperado.");
+    }
+
+    const oficial = data.find((item) => item?.fuente === "oficial");
+    const paralelo = data.find((item) => item?.fuente === "paralelo");
+    const bcv = Number(oficial?.promedio);
+    const promedio = Number(paralelo?.promedio);
+
+    if (!Number.isFinite(bcv) || bcv <= 0 || !Number.isFinite(promedio) || promedio <= 0) {
+        throw new Error("La respuesta no incluye tasas válidas para ambos mercados.");
+    }
+
+    return { bcv, promedio };
+}
 
 async function cargarTasasEnVivo() {
-    statusText.innerText = "Sincronizando con servidores...";
-    refreshBtn.classList.add('is-spinning');
+    statusText.textContent = "Actualizando tasas…";
+    refreshBtn.classList.add("is-spinning");
+    refreshBtn.disabled = true;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
-        let respuesta = await fetch('https://ve.dolarapi.com/v1/dolares');
-        let docus = await respuesta.json();
+        const respuesta = await fetch("https://ve.dolarapi.com/v1/dolares", {
+            signal: controller.signal,
+            headers: { Accept: "application/json" }
+        });
 
-        let bcvEncontrado = 0;
-        let paraleloEncontrado = 0;
-
-        for (let i = 0; i < docus.length; i++) {
-            if (docus[i].fuente === 'oficial') {
-                bcvEncontrado = docus[i].promedio;
-            }
-            if (docus[i].fuente === 'paralelo') {
-                paraleloEncontrado = docus[i].promedio;
-            }
+        if (!respuesta.ok) {
+            throw new Error(`El servicio respondió con estado ${respuesta.status}.`);
         }
 
-        if (bcvEncontrado > 0 && paraleloEncontrado > 0) {
-            datosMercado.bcv = bcvEncontrado;
-            datosMercado.promedio = paraleloEncontrado;
+        const tasas = extraerTasas(await respuesta.json());
+        datosMercado.bcv = tasas.bcv;
+        datosMercado.promedio = tasas.promedio;
+        datosMercado.updatedAt = new Date().toLocaleString("es-VE", {
+            dateStyle: "short",
+            timeStyle: "short"
+        });
 
-            let horaActual = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-            localStorage.setItem('bcv_guardado', datosMercado.bcv);
-            localStorage.setItem('prom_guardado', datosMercado.promedio);
-            localStorage.setItem('hora_guardada', horaActual);
-
-            statusText.innerText = "Datos en vivo actualizados • Sin publicidad";
-            updateTimeDisplay.innerText = `Última actualización: ${horaActual}`;
-        }
+        actualizarTasasEnPantalla();
+        recalcularConversion();
+        const guardado = guardarTasas();
+        updateTimeDisplay.textContent = `Última consulta: ${datosMercado.updatedAt}`;
+        statusText.textContent = guardado
+            ? "Tasas actualizadas"
+            : "Tasas actualizadas; no se pudieron guardar para uso sin conexión";
     } catch (error) {
-        if (datosMercado.bcv > 0) {
-            statusText.innerText = "Modo offline (Usando última tasa guardada)";
-        } else {
-            statusText.innerText = "Sin conexión y sin datos previos";
-        }
+        console.error("No se pudieron actualizar las tasas.", error);
+        const tieneDatosGuardados = datosMercado.bcv > 0 && datosMercado.promedio > 0;
+        statusText.textContent = tieneDatosGuardados
+            ? "Sin conexión: mostrando las últimas tasas guardadas"
+            : "No se pudieron cargar las tasas. Revisa tu conexión e inténtalo de nuevo";
     } finally {
-        refreshBtn.classList.remove('is-spinning');
+        window.clearTimeout(timeoutId);
+        refreshBtn.classList.remove("is-spinning");
+        refreshBtn.disabled = false;
     }
-
-    bcvRateDisplay.innerText = `${Number(datosMercado.bcv).toLocaleString("es-VE", {minimumFractionDigits: 2, maximumFractionDigits: 2})} Bs`;
-    promRateDisplay.innerText = `${Number(datosMercado.promedio).toLocaleString("es-VE", {minimumFractionDigits: 2, maximumFractionDigits: 2})} Bs`;
 }
 
-refreshBtn.addEventListener('click', cargarTasasEnVivo);
+async function copiarMonto(button) {
+    const input = button.closest(".input-wrapper").querySelector("input");
+    if (!input.value) {
+        return;
+    }
+
+    try {
+        await navigator.clipboard.writeText(input.value);
+        copyFeedback.textContent = "Monto copiado al portapapeles";
+    } catch (error) {
+        console.error("No se pudo copiar el monto.", error);
+        copyFeedback.textContent = "No se pudo copiar. Revisa los permisos del navegador";
+    }
+
+    window.clearTimeout(copyFeedbackTimeout);
+    copyFeedbackTimeout = window.setTimeout(() => {
+        copyFeedback.textContent = "";
+    }, 2500);
+}
+
+usdInput.addEventListener("input", () => {
+    ultimoCampoEditado = "usd";
+    recalcularConversion();
+});
+
+bsInput.addEventListener("input", () => {
+    ultimoCampoEditado = "bs";
+    recalcularConversion();
+});
+
+cardBcv.addEventListener("click", () => seleccionarTasa("bcv"));
+cardProm.addEventListener("click", () => seleccionarTasa("promedio"));
+refreshBtn.addEventListener("click", cargarTasasEnVivo);
+copyButtons.forEach((button) => {
+    button.addEventListener("click", () => copiarMonto(button));
+});
+
+actualizarTasasEnPantalla();
+actualizarNombreTasa();
+if (datosMercado.updatedAt) {
+    updateTimeDisplay.textContent = `Última consulta: ${datosMercado.updatedAt}`;
+}
+if (!storageAvailable) {
+    statusText.textContent = "El almacenamiento está desactivado; las tasas no se conservarán";
+}
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+        console.error("No se pudo registrar el modo sin conexión.", error);
+    });
+}
 
 cargarTasasEnVivo();
